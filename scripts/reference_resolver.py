@@ -64,7 +64,11 @@ The registry names itself did:opena2a:registry:<authority> (Section 3.4).
 signingKeys holds every currently valid registry key, the current one first;
 the DID Documents carry the current one (Section 5.1). Service endpoints are
 written under baseUrl, which must be an https URL (Section 6.2). resources,
-subjectKeys and status are optional. Loading the file applies the rules of
+subjectKeys and status are optional. A record's status is active, or one of
+the three that Section 4.4 names for a deactivated record: suspended, revoked
+or deprecated. It is written exactly so, in lowercase with nothing before or
+after it, and a record without status is active. A file in which a record
+carries any other status does not load. Loading the file applies the rules of
 Sections 3.4 and 4.1: each DID is in canonical form with no fragment, no two
 records share a DID, and no record takes the registry's self-identifier.
 Each key must be an Ed25519 publicKeyMultibase value.
@@ -120,6 +124,9 @@ MEDIA_TYPE = "application/did+ld+json"
 CACHE_CONTROL = "public, max-age=300"
 # Section 4.4: a record in one of these statuses is deactivated.
 DEACTIVATED = frozenset({"suspended", "revoked", "deprecated"})
+# A record in this status is active. These and the three above are the statuses a records file may carry;
+# a record in any other status is deactivated.
+ACTIVE = frozenset({"active"})
 RESOLVE_PATH = "/api/v1/did/"
 DISCOVERY_PATH = "/.well-known/opena2a"
 # How long a read or a write on a connection waits before serve closes the connection.
@@ -280,7 +287,7 @@ class Record:
 
     @property
     def deactivated(self) -> bool:
-        return self.status in DEACTIVATED
+        return not isinstance(self.status, str) or self.status not in ACTIVE
 
     @classmethod
     def from_json(cls, entry, where: str = "record") -> "Record":
@@ -295,8 +302,9 @@ class Record:
         if did.fragment is not None or did.did != text:
             raise ValueError(f"{where}.did is not in canonical form without a fragment (Sections 3.1.2 and 4.1)")
         status = entry.get("status", "active")
-        if not isinstance(status, str) or not status:
-            raise ValueError(f"{where}.status is not a non-empty string")
+        if not isinstance(status, str) or status not in ACTIVE | DEACTIVATED:
+            raise ValueError(f"{where}.status is {status!r}, which is not one of "
+                             + ", ".join(sorted(ACTIVE | DEACTIVATED)))
         return cls(did, _keys(entry.get("subjectKeys", []), f"{where}.subjectKeys", allow_empty=True), status,
                    _timestamp(entry["created"], f"{where}.created"), _timestamp(entry["updated"], f"{where}.updated"))
 
