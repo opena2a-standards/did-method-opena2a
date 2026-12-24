@@ -212,6 +212,9 @@ ORIGIN = re.compile(r"https?://[^/?#]*")
 # Characters http.client will not send, and a browser percent-encodes after
 # the host: whitespace, controls and anything outside ASCII.
 UNSENDABLE = re.compile(r"[^\x21-\x7e]+")
+# A character a host may not hold: whitespace, a control, or one of `<`, `>`,
+# `\`, `^` and `|`. `%` is not listed, as the zone of an IPv6 address holds one.
+UNUSABLE_IN_HOST = re.compile(r"[\s\x00-\x1f\x7f<>\\^|]")
 
 
 def bare_url(text: str) -> str:
@@ -679,7 +682,16 @@ def one_line(message: str) -> str:
 
 
 def check_remote(url: str) -> str | None:
-    request = urllib.request.Request(request_url(url), headers={"User-Agent": USER_AGENT})
+    try:
+        request = urllib.request.Request(request_url(url), headers={"User-Agent": USER_AGENT})
+    except ValueError as e:
+        # A host in brackets that is not an IPv6 address.
+        return f"invalid URL: {one_line(str(e))}"
+    # Refused here, as what urlopen raises for such a host depends on the
+    # proxy settings.
+    unusable = UNUSABLE_IN_HOST.search(request.host or "")
+    if unusable:
+        return "invalid URL: " + one_line(f"{unusable.group()!r} in the host {request.host!r}")
     for attempt in range(2):
         try:
             with urllib.request.urlopen(request, timeout=20) as response:
@@ -689,8 +701,9 @@ def check_remote(url: str) -> str | None:
         except urllib.error.HTTPError as e:
             if e.code < 500 or attempt == 1:
                 return f"HTTP {e.code} for an anonymous request"
-        except http.client.InvalidURL as e:
-            # A host or port http.client cannot use, such as a host with a space.
+        except (http.client.InvalidURL, ValueError) as e:
+            # A host or port http.client cannot use, such as a port that is
+            # not a number or a host with an empty label.
             return f"invalid URL: {one_line(str(e))}"
         except (urllib.error.URLError, TimeoutError) as e:
             if attempt == 1:

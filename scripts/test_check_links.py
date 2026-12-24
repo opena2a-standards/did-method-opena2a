@@ -6,6 +6,7 @@ Run from the repository root: python3 -m unittest discover -s scripts
 from __future__ import annotations
 
 import math
+import os
 import socket
 import sys
 import tempfile
@@ -972,10 +973,29 @@ class RemoteChecks(unittest.TestCase):
         self.assertEqual(requested, ["https://example.org/%C3%A9"])
 
     def test_host_with_a_space_is_reported_as_broken(self):
-        # http.client refuses the host before any connection is made.
-        problem = check_links.check_remote("https://exa mple.org/a b")
-        self.assertIsNotNone(problem)
-        self.assertTrue(problem.startswith("invalid URL"), problem)
+        # Bound and never listening, so its port stays closed during the test.
+        closed = socket.socket()
+        self.addCleanup(closed.close)
+        closed.bind(("127.0.0.1", 0))
+        proxy = f"http://127.0.0.1:{closed.getsockname()[1]}"
+        request = check_links.urllib.request
+        for proxies in ({}, {"HTTPS_PROXY": proxy, "HTTP_PROXY": proxy}):
+            # urlopen reads the proxy variables when it builds its opener,
+            # which it then keeps in _opener.
+            with self.subTest(proxies=sorted(proxies)), \
+                    mock.patch.dict(os.environ), \
+                    mock.patch.object(request, "_opener", None), \
+                    mock.patch.object(request, "urlopen", wraps=request.urlopen) as urlopen:
+                for name in list(os.environ):
+                    if name.lower().endswith("_proxy"):
+                        del os.environ[name]
+                os.environ.update(proxies)
+                problem = check_links.check_remote("https://exa mple.org/a b")
+                self.assertIsNotNone(problem)
+                self.assertTrue(problem.startswith("invalid URL: "), problem)
+                # Refused before any request: behind a proxy, what a request
+                # for this host raises depends on whether the proxy answers.
+                urlopen.assert_not_called()
 
     def serve(self, reply: bytes) -> tuple:
         """A local server that reads two requests, sends reply to each and
