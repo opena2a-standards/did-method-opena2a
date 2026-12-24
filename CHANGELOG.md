@@ -93,6 +93,24 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   body Section 8.4 records,
   `{"error":"resource not found: agent/agent_conformance_test_001"}`; the run
   exits 1 otherwise. Against the reference deployment it exits 0.
+- **`python3 scripts/check_examples.py --live` reads a resolution result.** A
+  `200` reply is read in both shapes Section 4.2 gives it: a DID resolution
+  result, whose `didDocument` member is the document, or the bare DID
+  Document. Before, `--live` read `id` at the top level of every reply, so a
+  resolution result was reported as `resolved id None differs from` the
+  example's DID and the run exited 1. The `id`, `service`, key layout, key
+  value and percent-encoded comparisons now run on the document of either
+  shape; the percent-encoded comparison compares the two documents and not
+  their metadata, since Section 4.2 lets the encoded reply carry
+  `didDocumentMetadata.canonicalId`. A resolution result must name the
+  registry, `did:opena2a:registry:opena2a.org`, in
+  `didDocumentMetadata.issuingRegistry` (Section 3.5), and one whose
+  `didDocumentMetadata.deactivated` is true is reported as deactivated
+  (Section 4.4) in one line, its services and keys not compared; the run
+  exits 1 for either. A `didDocument` or `didDocumentMetadata` that is not a
+  JSON object is reported in one line. A bare document is accepted without
+  metadata, as the Implementation status note of Section 3.5 records the
+  reference deployment returning it. `docs/examples.md` states the check.
 
 ### Changed
 

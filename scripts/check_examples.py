@@ -6,17 +6,27 @@ serves, plus the registry self-DID. examples/conformance/ holds identifiers
 that the conformance suites carry and the deployment does not serve. Offline,
 this checks the file set, the 0.2 shape (Section 5) and the service endpoint
 encoding the deployment emits. `--live` also resolves each DID against the
-reference deployment. A top-level document must answer 200 with the same
-`id` and `service`. A top-level DID whose resource-id holds "/" or "@" is
-also resolved in its percent-encoded form (Section 3.1.1), which must answer
-200 with the same document, as the Implementation status note of Section 4.2
-records. A top-level document's keys must have the layout the Implementation
-status notes of Sections 5.1 and 5.3 record for the deployment, each
-registry-controlled Ed25519 key carrying the registry's `#signing-key` value.
-A conformance document must answer 404, and so must each registry DID the
-Implementation status note of Section 4.2 lists, none of them the registry's
-self-identifier; the DID that the not-found note of Section 8.4 names must
-answer 404 with the body that note records. python3 standard library only.
+reference deployment. A 200 reply is read in both shapes Section 4.2 gives
+it: a DID resolution result, whose `didDocument` member is the document and
+whose `didDocumentMetadata` is its metadata, or the bare DID Document, which
+has no metadata. A resolution result must name the registry in
+`didDocumentMetadata.issuingRegistry` (Section 3.5), and one that reports
+`deactivated` true (Section 4.4) is reported as deactivated, its services
+and keys not compared; a bare document is accepted without metadata, as the
+Implementation status note of Section 3.5 records the deployment returning
+it. A top-level document must answer 200 with the same `id` and `service`. A
+top-level DID whose resource-id holds "/" or "@" is also resolved in its
+percent-encoded form (Section 3.1.1), which must answer 200 with the same
+document, as the Implementation status note of Section 4.2 records; the two
+documents are compared, not their metadata, where the encoded reply may
+carry `canonicalId`. A top-level document's keys must have the layout the
+Implementation status notes of Sections 5.1 and 5.3 record for the
+deployment, each registry-controlled Ed25519 key carrying the registry's
+`#signing-key` value. A conformance document must answer 404, and so must
+each registry DID the Implementation status note of Section 4.2 lists, none
+of them the registry's self-identifier; the DID that the not-found note of
+Section 8.4 names must answer 404 with the body that note records. python3
+standard library only.
 """
 from __future__ import annotations
 
@@ -176,12 +186,56 @@ def percent_encoded(did: str) -> str:
     return f"did:opena2a:{rtype}:{quote(rid, safe=':')}"
 
 
+def resolution_result(body) -> tuple:
+    """Return (document, metadata, problem) for the parsed body of a 200 reply.
+
+    Section 4.2 gives the reply two shapes. A body with a `didDocument` member
+    is a DID resolution result: the document is that member and the metadata
+    its `didDocumentMetadata`, {} when the result has none. Any other object is
+    the bare DID Document, and its metadata is None. problem says what the
+    reply carries where a JSON object belongs, as the words that follow
+    "answered 200 with"; document and metadata are then None.
+    """
+    if not isinstance(body, dict):
+        return None, None, "a body that is not a JSON object"
+    if "didDocument" not in body:
+        return body, None, None
+    document, metadata = body["didDocument"], body.get("didDocumentMetadata", {})
+    for member, value in (("didDocument", document), ("didDocumentMetadata", metadata)):
+        if not isinstance(value, dict):
+            return None, None, f"a resolution result whose {member} is not a JSON object"
+    return document, metadata, None
+
+
+def check_live_metadata(name: str, did: str, metadata: dict) -> tuple:
+    """Return (problems, deactivated) for the `didDocumentMetadata` of the resolution result for `did`.
+
+    Section 3.5: `issuingRegistry` is the registry's self-identifier, the
+    comparison check_vectors.py makes for each vector. Section 4.4: a result
+    that reports `deactivated` true carries a document without active services,
+    so the caller does not compare that document's services or keys.
+    """
+    problems = []
+    issuer = metadata.get("issuingRegistry")
+    if issuer != REGISTRY_DID:
+        found = "absent" if "issuingRegistry" not in metadata else json.dumps(issuer)
+        problems.append(f"{name}: didDocumentMetadata.issuingRegistry is {found}, expected {REGISTRY_DID} "
+                        f"(spec Section 3.5)")
+    deactivated = metadata.get("deactivated") is True
+    if deactivated:
+        problems.append(f"{name}: {did} resolved as deactivated (didDocumentMetadata.deactivated is true), "
+                        f"where an example names a DID that resolves as active (spec Section 4.4)")
+    return problems, deactivated
+
+
 def check_live_encoded(name: str, did: str, live: dict) -> list:
     """The percent-encoded form of `did` must resolve to `live`, the document `did` resolved to.
 
     Section 3.1.2: a resolver decodes before lookup, so both forms resolve to one
     DID Document, whose id is the canonical form. A DID with nothing to encode
-    is not requested again.
+    is not requested again. The reply is a bare document or a resolution result,
+    whatever shape `live` came in, and the documents alone are compared:
+    Section 4.2 lets the encoded reply carry `didDocumentMetadata.canonicalId`.
     """
     encoded = percent_encoded(did)
     if encoded == did:
@@ -192,8 +246,9 @@ def check_live_encoded(name: str, did: str, live: dict) -> list:
     if status != 200:
         return [f"{name}: {encoded} answered {status}, expected 200 and the document {did} resolved to "
                 f"(spec Sections 3.1.2 and 4.2)"]
-    if not isinstance(other, dict):
-        return [f"{name}: {encoded} answered 200 with a body that is not a JSON object"]
+    other, _, problem = resolution_result(other)
+    if problem:
+        return [f"{name}: {encoded} answered 200 with {problem}"]
     missing = object()
     differ = sorted(k for k in live.keys() | other.keys() if live.get(k, missing) != other.get(k, missing))
     if differ:
@@ -360,11 +415,18 @@ def main() -> int:
                 continue
             if status != 200:
                 problems.append(f"{name}: {doc['id']} answered {status}, expected 200")
-            elif not isinstance(live, dict):
-                problems.append(f"{name}: {doc['id']} answered 200 with a body that is not a JSON object")
+                continue
+            live, metadata, problem = resolution_result(live)
+            if problem:
+                problems.append(f"{name}: {doc['id']} answered 200 with {problem}")
             elif live.get("id") != doc["id"]:
                 problems.append(f"{name}: resolved id {live.get('id')} differs from {doc['id']}")
             else:
+                if metadata is not None:
+                    found, deactivated = check_live_metadata(name, doc["id"], metadata)
+                    problems += found
+                    if deactivated:
+                        continue
                 if live.get("service") != doc.get("service"):
                     problems.append(f"{name}: service endpoints differ from the live document")
                 problems += check_live_keys(name, live)
@@ -377,7 +439,8 @@ def main() -> int:
             if error:
                 problems.append(f"{SPEC}: {did}: {error}")
             elif status != 404:
-                document = f" with the document of {live['id']}" if isinstance(live, dict) and "id" in live else ""
+                live = resolution_result(live)[0]
+                document = f" with the document of {live['id']}" if live is not None and "id" in live else ""
                 problems.append(f"{SPEC}: {did} answered {status}{document}, expected 404 (Section 4.2)")
 
     for p in problems:
