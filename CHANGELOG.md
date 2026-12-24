@@ -16,7 +16,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   construction for a resource and for the registry (Sections 5 and 5.3), and
   HTTP handlers for resolution (Sections 3.5, 4.2 and 4.4) and discovery
   (Section 8.3). It reads a registry and its records from a JSON file and
-  answers `GET` and `HEAD` on `/api/v1/did/<did>`; `resolve` prints one reply
+  answers `GET` and `HEAD` on `/api/v1/did/<did>`. A record's status is
+  `active`, or one of the three Section 4.4 names for a deactivated record,
+  `suspended`, `revoked` or `deprecated`, written exactly so; a record
+  without a status is `active`. A file in which a record carries any other
+  status, such as `Revoked` or `disabled`, does not load: `resolve` and
+  `serve` exit 2 after one line naming the file, the record and the accepted
+  statuses. Only a record whose status is `active` is answered as active.
+  `resolve` prints one reply
   and `serve` answers HTTP on `127.0.0.1`. `serve` takes a `--port` from 0
   to 65535 and a `--host` that is an IPv4 address; it closes a connection
   when a read or a write on it waits longer than 10 seconds, so a client

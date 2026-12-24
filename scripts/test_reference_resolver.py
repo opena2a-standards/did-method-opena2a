@@ -280,6 +280,22 @@ class BuildsDocuments(unittest.TestCase):
                              if vm["controller"] == REGISTRY]
             self.assertEqual(registry_keys, [REGISTRY_KEY])
 
+    def test_a_record_built_with_a_status_that_is_not_active_gets_no_services(self):
+        # Built in code, so Record.from_json() has not refused the status.
+        reg = registry()
+        active = reg.records[AGENT]
+        self.assertFalse(active.deactivated)
+        self.assertIn("service", reg.document(active))
+        for status in ("Revoked", "REVOKED", "disabled", "discovered", "Active", "active ", " active", "", 0, None,
+                       ["active"]):
+            record = rr.Record(active.did, active.subject_keys, status, active.created, active.updated)
+            with self.subTest(status=status):
+                self.assertTrue(record.deactivated)
+                doc = reg.document(record)
+                self.assertNotIn("service", doc)
+                self.assertEqual(doc, {name: value for name, value in reg.document(active).items()
+                                       if name != "service"})
+
 
 class Resolves(unittest.TestCase):
     def setUp(self):
@@ -355,6 +371,26 @@ class Resolves(unittest.TestCase):
         self.assertEqual(body["didDocumentMetadata"], {"issuingRegistry": REGISTRY})
         self.assertEqual([s["type"] for s in body["didDocument"]["service"]],
                          ["TrustLookup", "TrustProof", "TrustBadge"])
+
+    def test_a_record_built_with_a_status_that_is_not_active_is_deactivated(self):
+        # Record.from_json() refuses these statuses; a record built in code with one is answered as a
+        # deactivated record is, and one built as active is not.
+        created, updated = "2026-03-01T00:00:00Z", "2026-09-08T00:00:00Z"
+        for status_name in ("Revoked", "REVOKED", "disabled", "active ", "", None):
+            reg = registry(resources=[])
+            reg.add(rr.Record(rr.parse_did(DEPRECATED), (), status_name, created, updated))
+            status, headers, body = get(reg, rr.RESOLVE_PATH + DEPRECATED)
+            with self.subTest(status=status_name):
+                self.assertEqual(status, 200)
+                self.assertEqual(headers["Cache-Control"], "public, max-age=300")
+                self.assertEqual(body["didDocumentMetadata"], {"issuingRegistry": REGISTRY, "deactivated": True})
+                self.assertNotIn("service", body["didDocument"])
+                self.assertTrue(self.accepted(DEPRECATED, body))
+        reg = registry(resources=[])
+        reg.add(rr.Record(rr.parse_did(DEPRECATED), (), "active", created, updated))
+        _, _, body = get(reg, rr.RESOLVE_PATH + DEPRECATED)
+        self.assertEqual(body["didDocumentMetadata"], {"issuingRegistry": REGISTRY})
+        self.assertIn("service", body["didDocument"])
 
     def test_head_gets_the_status_and_headers_of_get(self):
         target = rr.RESOLVE_PATH + AGENT
@@ -435,6 +471,31 @@ class LoadsRecords(unittest.TestCase):
         self.assertEqual(rr.Registry.from_json(data).records, {})
         record = registry().records[MCP]
         self.assertEqual((record.subject_keys, record.status, record.deactivated), ((), "active", False))
+
+    def test_a_status_that_is_not_one_of_the_four_is_refused(self):
+        # No trimming and no change of letter case; and the word another program's listing uses (Section 4.4).
+        for status in ("Revoked", "REVOKED", "disabled", "discovered", "Active", "active ", " active", "active\n",
+                       "", 1, 0, True, None, ["active"], {"active": True}):
+            with self.subTest(status=status):
+                with self.assertRaises(ValueError) as raised:
+                    rr.Registry.from_json(records(resources=[dict(self.RESOURCE, status=status)]))
+                message = str(raised.exception)
+                self.assertTrue(message.startswith(f"resources[0].status is {status!r}, "), message)
+                self.assertTrue(message.endswith("not one of active, deprecated, revoked, suspended"), message)
+                self.assertEqual(len(message.splitlines()), 1, message)
+        # The record is named by its place in the file.
+        self.assert_refused(records(resources=[self.RESOURCE, dict(self.RESOURCE, did=MCP, status="Revoked")]),
+                            "resources[1].status is 'Revoked'")
+
+    def test_each_of_the_four_statuses_loads(self):
+        self.assertEqual(rr.ACTIVE, {"active"})
+        self.assertEqual(rr.DEACTIVATED, {"suspended", "revoked", "deprecated"})
+        for status, deactivated in (("active", False), ("suspended", True), ("revoked", True), ("deprecated", True)):
+            record = registry(resources=[dict(self.RESOURCE, status=status)]).records[AGENT]
+            with self.subTest(status=status):
+                self.assertEqual((record.status, record.deactivated), (status, deactivated))
+        record = registry(resources=[self.RESOURCE]).records[AGENT]
+        self.assertEqual((record.status, record.deactivated), ("active", False))
 
     def test_a_trailing_slash_on_the_base_url(self):
         reg = registry(baseUrl="https://registry.example/")
@@ -568,6 +629,17 @@ class CommandLine(unittest.TestCase):
         self.assertIn("baseUrl", err)
         code, _, err = self.run_main("--records", str(self.path) + ".missing", "resolve", AGENT)
         self.assertEqual(code, 2)
+
+    def test_a_records_file_with_an_unknown_status_exits_2(self):
+        resource = {"did": AGENT, "created": "2026-04-12T00:00:00Z", "updated": "2026-09-08T00:00:00Z"}
+        for status in ("Revoked", "disabled", "active ", "active\n", "", None, ["active"]):
+            self.path.write_text(json.dumps(records(resources=[dict(resource, status=status)])), encoding="utf-8")
+            code, out, err = self.run_main("--records", str(self.path), "resolve", AGENT)
+            with self.subTest(status=status):
+                self.assertEqual((code, out), (2, ""))
+                self.assertEqual(len(err.splitlines()), 1, err)
+                self.assertTrue(err.startswith(f"{self.path}: resources[0].status is {status!r}, "), err)
+                self.assertTrue(err.endswith("not one of active, deprecated, revoked, suspended\n"), err)
 
     def test_serve_reports_an_address_it_cannot_listen_on_in_one_line(self):
         with socket.socket() as holder:
