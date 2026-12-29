@@ -356,6 +356,8 @@ A `did:opena2a` DID Document is a JSON document conforming to [DID Core][did-cor
 
 The subject key `#key-1` above is the public key of RFC 8032 Section 7.1 Test 2 (`3d4017c3...660c`), the published test vector the AIP conformance suite binds to this agent DID (`aip-conformance/vectors/agent-bound-key.json`). It is a TEST-ONLY key whose seed is public. The registry key value is a placeholder; a real document carries the issuing registry's current signing key.
 
+[`schemas/did-document-v1.schema.json`](./schemas/did-document-v1.schema.json) is a JSON Schema (draft 2020-12) of the structure this section and Sections 5.1 to 5.3 give, published so that a checker can vendor it at a pinned commit. Its `$id` is `https://specs.opena2a.org/schemas/did/did-document-v1.schema.json`; the site at that host is deployed from another repository, and serves the schema once that repository vendors it. The schema is informative and states shape only: these sections are normative, and the schema's `description` lists the rules of theirs that a schema cannot express and a checker applies beside it, such as which key sits under which verification relationship. It reads a DID Document, so of a DID resolution result (Section 4.2) the `didDocument` member is what it validates. `python3 scripts/check_schema.py` validates the example above, each document under `examples/` and the `didDocument` of each vector under `vectors/` against it. The schema rejects the registry key placeholder those documents carry, which is not a key, so the script validates each of them a second time with a key in its place.
+
 ### 5.1 `verificationMethod`
 
 Every `did:opena2a` DID Document SHALL contain at least one `verificationMethod` entry. Two kinds of entry are defined:

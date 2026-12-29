@@ -1,0 +1,117 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://specs.opena2a.org/schemas/did/did-document-v1.schema.json",
+  "title": "did:opena2a DID Document (did-method-opena2a, Section 5)",
+  "description": "Structural schema for the DID Document a did:opena2a resolver returns, the 0.2 shape of Section 5 of the method specification: the contexts, the canonical id (Sections 3.1 and 3.1.2), the verificationMethod entries and the form of an Ed25519 publicKeyMultibase (Section 5.1), the authentication and assertionMethod references (Section 5.1.1), the service entries (Section 5.2) and the created and updated timestamps. It reads the DID Document, not a DID resolution result: of a result, validate the didDocument member. Members this schema does not name are accepted, as DID Core accepts them, and so is a verificationMethod entry of another type than Ed25519VerificationKey2020, whose key members it does not read. Shape only. The rules a schema cannot express stay with the checker that uses it: each verificationMethod id and each service id is a fragment of the document's id; a subject key has the fragment #key-N and the document's id as controller, and exactly one entry, #registry-key, has the issuing registry as controller (Section 5.1), or #signing-key for the registry DID (Section 5.3); authentication lists the subject keys only and assertionMethod the registry key only, each a reference to an entry of this document (Section 5.1.1); the registry of assertionMethod is the one didDocumentMetadata.issuingRegistry names (Section 3.5); the id equals the canonical form of the requested DID (Section 6.5); a publicKeyMultibase decodes to 0xed01 followed by 32 bytes (Section 5.1). Each pattern that ends with `$` sits beside a `not` keyword that rejects a string holding a line break: under Python's `re.search`, which the jsonschema package uses, `$` also matches before a final line break, where an ECMA-262 engine rejects the value.",
+  "type": "object",
+  "required": ["@context", "id", "verificationMethod", "assertionMethod"],
+  "properties": {
+    "@context": {
+      "type": "array",
+      "prefixItems": [
+        { "const": "https://www.w3.org/ns/did/v1" }
+      ],
+      "items": { "type": "string", "minLength": 1 },
+      "contains": { "const": "https://w3id.org/security/suites/ed25519-2020/v1" },
+      "uniqueItems": true,
+      "description": "The DID Core context first, then the context of each verification method type the document carries. Every document carries the issuing registry's Ed25519VerificationKey2020 key, so every document names the ed25519-2020 suite context (Section 5)."
+    },
+    "id": {
+      "$ref": "#/$defs/did",
+      "description": "The DID the document describes, in its canonical form: the unescaped form, without a fragment (Sections 3.1.2 and 4.2)."
+    },
+    "verificationMethod": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/verificationMethod" },
+      "description": "At least one entry (Section 5.1): the subject's own keys, and the issuing registry's current signing key."
+    },
+    "authentication": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/didUrl" },
+      "uniqueItems": true,
+      "description": "References to the subject keys (Section 5.1.1), each the full id of a verificationMethod entry, not an embedded key. Absent when the subject has published no key of its own."
+    },
+    "assertionMethod": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/didUrl" },
+      "uniqueItems": true,
+      "description": "A reference to the registry key (Section 5.1.1), the full id of a verificationMethod entry, not an embedded key."
+    },
+    "service": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/service" },
+      "description": "Optional (Section 5.2). The reference implementation produces TrustLookup, TrustProof and TrustBadge for a resource, and TrustAPI, DIDResolver and Federation for the registry DID (Section 5.3); a resolver may add or remove entries, so the type is not an enumeration. The document of a deactivated DID carries none (Section 4.4)."
+    },
+    "created": {
+      "$ref": "#/$defs/timestamp",
+      "description": "When the registry created the record."
+    },
+    "updated": {
+      "$ref": "#/$defs/timestamp",
+      "description": "When the record last changed (Section 4.3)."
+    }
+  },
+  "$defs": {
+    "did": {
+      "type": "string",
+      "pattern": "^did:opena2a:[a-z][a-z_]*:[A-Za-z0-9._/@:-]+$",
+      "not": { "type": "string", "pattern": "\\n" },
+      "description": "A did:opena2a DID in its canonical form (Sections 3.1 and 3.1.2): a lowercase resource-type and a resource-id of unreserved characters and colons, with no percent-encoded triplet and no fragment."
+    },
+    "didUrl": {
+      "type": "string",
+      "pattern": "^did:opena2a:[a-z][a-z_]*:[A-Za-z0-9._/@:-]+#[A-Za-z0-9._/@-]+$",
+      "not": { "type": "string", "pattern": "\\n" },
+      "description": "A canonical did:opena2a DID followed by a fragment (Section 3.1), the id of a verification method or a service."
+    },
+    "verificationMethod": {
+      "type": "object",
+      "required": ["id", "type", "controller"],
+      "properties": {
+        "id": { "$ref": "#/$defs/didUrl" },
+        "type": { "type": "string", "minLength": 1 },
+        "controller": { "$ref": "#/$defs/did" }
+      },
+      "if": {
+        "properties": {
+          "type": { "const": "Ed25519VerificationKey2020" }
+        }
+      },
+      "then": {
+        "required": ["publicKeyMultibase"],
+        "properties": {
+          "publicKeyMultibase": {
+            "type": "string",
+            "pattern": "^z6Mk[1-9A-HJ-NP-Za-km-z]{44}$",
+            "not": { "type": "string", "pattern": "\\n" },
+            "description": "Multibase base58btc (prefix z) of the multicodec ed25519-pub prefix 0xed01 followed by the 32 raw key bytes (Section 5.1): z6Mk and 44 more base58btc characters, 48 in all. The placeholder that the Section 5 example and the documents under examples/ carry for the registry key is not a key, and does not match."
+          }
+        }
+      },
+      "description": "A key of the subject or of the issuing registry (Section 5.1). Section 5.1 defines Ed25519VerificationKey2020 entries; an entry of another type needs its id, type and controller only."
+    },
+    "service": {
+      "type": "object",
+      "required": ["id", "type", "serviceEndpoint"],
+      "properties": {
+        "id": { "$ref": "#/$defs/didUrl" },
+        "type": { "type": "string", "minLength": 1 },
+        "serviceEndpoint": {
+          "type": "string",
+          "pattern": "^https?://[!-~]+$",
+          "not": { "type": "string", "pattern": "\\n" },
+          "description": "An absolute URL under the issuing registry's base URL (Section 5.2), in visible US-ASCII: a DID inside it is percent-encoded (Section 3.1.1)."
+        }
+      }
+    },
+    "timestamp": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]+)?(?:Z|[+-][0-9]{2}:[0-9]{2})$",
+      "not": { "type": "string", "pattern": "\\n" },
+      "description": "An RFC 3339 date-time. The pattern states the form, since a validator may read `format` as an annotation only."
+    }
+  }
+}

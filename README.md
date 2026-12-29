@@ -137,6 +137,7 @@ ok    vectors/registry-substitution.json: reject resolved-id-mismatch
 ## Documentation
 
 - [`did-method-opena2a.md`](./did-method-opena2a.md): the specification
+- [`schemas/did-document-v1.schema.json`](./schemas/did-document-v1.schema.json): the JSON Schema of the DID Document of spec Section 5, for a checker to vendor at a pinned commit; `python3 scripts/check_schema.py` validates the examples and vectors against it
 - [`docs/use-cases.md`](./docs/use-cases.md): the use cases in full, with each conformance suite's fixture count
 - [`docs/examples.md`](./docs/examples.md): how each example compares with what the reference deployment returns
 - [`docs/conformance.md`](./docs/conformance.md): each conformance suite's signature coverage and canonicalization check

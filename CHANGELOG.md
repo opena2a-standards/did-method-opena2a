@@ -8,6 +8,38 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
+- **DID Document JSON Schema.** `schemas/did-document-v1.schema.json` is a
+  JSON Schema (draft 2020-12) of the DID Document structure of Sections 5 to
+  5.3, with the `$id`
+  `https://specs.opena2a.org/schemas/did/did-document-v1.schema.json`,
+  published so that the conformance checker of the specification site can
+  vendor it at a pinned commit and validate a DID Document against it. It
+  requires `@context` (the DID Core context first, the ed25519-2020 suite
+  context among the rest), a canonical `id` (Sections 3.1 and 3.1.2: no
+  percent-encoded triplet, no fragment), at least one `verificationMethod`
+  entry and at least one `assertionMethod` reference; it gives the form of
+  an `Ed25519VerificationKey2020` entry's `publicKeyMultibase`, `z6Mk` and 44
+  more base58btc characters (Section 5.1), of the `authentication` and
+  `assertionMethod` references, of a `service` entry and of the `created`
+  and `updated` timestamps. `authentication`, `service`, `created` and
+  `updated` are optional, a member it does not name is accepted, and so is a
+  `verificationMethod` entry of another type, such as the `JsonWebKey` entry
+  the reference deployment's registry document carries (Section 5.3). It
+  states shape only: its `description` lists the rules of Sections 3.5, 5.1,
+  5.1.1, 5.3 and 6.5 that a schema cannot express and a checker applies
+  beside it. The schema rejects the registry key placeholder that the
+  Section 5 example and the documents under `examples/` carry, which is not
+  a key. `scripts/check_schema.py` validates the Section 5 example, each
+  document under `examples/` and the `didDocument` of each vector under
+  `vectors/` against the schema, as written, where it allows a failure at
+  the placeholder only, and with a key in the placeholder's place, where it
+  allows none; it reads the draft 2020-12 keywords the schema uses and
+  refuses a schema that holds another. `scripts/test_check_schema.py` checks
+  that the schema accepts each document the reference resolver builds and
+  rejects each of 50 malformed documents at the member at fault, and, where
+  the jsonschema package is installed, that the package reports the same
+  failures. Section 5, the README and `CONTRIBUTING.md` point to the schema.
+  The specification's revision is unchanged: the schema is informative.
 - **Public reference resolver (new Section 8.6, informative).** The registry
   source stays private, and `scripts/reference_resolver.py` is a resolver
   whose source a public reader can open, written from the specification
